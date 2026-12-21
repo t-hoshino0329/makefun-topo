@@ -10,11 +10,17 @@ library, single file (`main.py`).
 
 ## Approach
 
-- **Bulk parsing:** the whole file is read as bytes, then `list(map(int, data.split()))`
-  converts every number in C. A cursor walks the list; each graph's edges are one slice
-  paired as `zip(it, it)`.
-- **Kahn's algorithm with a min-heap** (`heapq`): always emitting the smallest ready
-  node gives the unique lexicographically smallest order.
+- **Bulk parsing via the C JSON scanner:** the bytes are `translate`d so every separator
+  becomes `,`, wrapped in `[...]`, and parsed by `_json.make_scanner` in one C call
+  (~30% faster than `split()` + `map(int)`, without importing `json`/`re`; falls back to
+  `json.loads`). Each graph's edges are one slice paired as `zip(it, it)`.
+- **Kahn's algorithm, pointer + heap hybrid:** always emitting the smallest ready node
+  gives the unique lexicographically smallest order. A scan pointer `p` finds the next
+  zero-indegree label with C-level `list.index(0, p)`; only nodes that become ready
+  *below* `p` go into a `heapq` heap, and each step emits `min(heap top, p)`. This
+  skips most heap operations.
+- **Shared label strings:** when several large graphs are present, label strings are
+  built once and reused via `map(table.__getitem__, order)`.
 - **Duplicate edges, no dedup:** every copy of `u -> v` is counted in `indeg[v]` and
   stored in `adj[u]`. All copies are decremented together when `u` is emitted, so `v`
   becomes ready at exactly the same moment as with deduplicated edges.
@@ -25,9 +31,10 @@ library, single file (`main.py`).
 
 ## Performance
 
-Measured end to end, including interpreter startup (~0.2 s on the test machine):
-the 1 MB practice input takes about 0.31 s, a random 50,000-node / 200,000-edge DAG
-about 0.39 s, and a 7 MB file with 64 graphs about 0.72 s.
+Fresh-process time excluding ~81 ms interpreter startup (test machine): the 1 MB
+practice input takes ~88 ms (was ~101 ms), and a 10 MB batch of six 20k-50k-node
+graphs with m = 4n takes ~626 ms with random labels (was ~740 ms) and ~562 ms when
+labels follow edge direction (was ~734 ms).
 
 ## License
 
