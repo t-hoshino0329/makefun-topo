@@ -10,7 +10,8 @@ library, single file (`main.py`).
 
 ## Approach
 
-- **Bulk parsing via the C JSON scanner:** the bytes are `translate`d so every separator
+- **Bulk parsing via the C JSON scanner:** the file is read with `readinto` into a
+  `bytearray` pre-seeded with `[` (trailing LF becomes `]`), then `translate`d so every separator
   becomes `,`, wrapped in `[...]`, and parsed by `_json.make_scanner` in one C call
   (~30% faster than `split()` + `map(int)`, without importing `json`/`re`; falls back to
   `json.loads`). Each graph's edges are one slice paired as `zip(it, it)`.
@@ -19,15 +20,16 @@ library, single file (`main.py`).
   zero-indegree label with C-level `list.index(0, p)`; only nodes that become ready
   *below* `p` go into a `heapq` heap, and each step emits `min(heap top, p)`. This
   skips most heap operations.
-- **Shared label strings:** when several large graphs are present, label strings are
-  built once and reused via `map(table.__getitem__, order)`.
+- **m = 0 fast path:** the answer is `0..n-1`; no adjacency or indegree work at all.
+- **C-level output:** `str(order)[1:-1].replace(',', '')` (list repr renders all ints in
+  one C pass, ~40% faster than `' '.join(map(str, order))`); when several large graphs
+  are present, label strings are built once and reused via `map(table.__getitem__, order)`.
 - **Duplicate edges, no dedup:** every copy of `u -> v` is counted in `indeg[v]` and
   stored in `adj[u]`. All copies are decremented together when `u` is emitted, so `v`
   becomes ready at exactly the same moment as with deduplicated edges.
 - **Low interpreter overhead:** plain lists for indegrees and adjacency, everything
-  local inside `main()`, pre-bound `heappush`/`heappop`/`append`, the initial ready set
-  built with `itertools.compress`, and the garbage collector disabled.
-- **C-level output:** `' '.join(map(str, order))` per graph and a single write.
+  local inside `main()`, pre-bound `heappush`/`heappop`/`append`, and the garbage
+  collector disabled. All output is written in a single call.
 
 ## Performance
 
