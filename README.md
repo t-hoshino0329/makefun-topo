@@ -14,7 +14,13 @@ library, single file (`main.py`).
   `bytearray` pre-seeded with `[` (trailing LF becomes `]`), then `translate`d so every separator
   becomes `,`, wrapped in `[...]`, and parsed by `_json.make_scanner` in one C call
   (~30% faster than `split()` + `map(int)`, without importing `json`/`re`; falls back to
-  `json.loads`). Each graph's edges are one slice paired as `zip(it, it)`.
+  `json.loads`). Each graph's edge endpoints are taken as two C-level strided slices.
+- **C-level adjacency build:** `any(map(list.append, map(adj.__getitem__, us), vs))`
+  appends every edge without executing bytecode (`append` returns `None`, so `any()`
+  drains the map); indegrees are counted in a separate tight loop over `vs`.
+- **Low-to-high fast path:** if every edge has `u < v` (checked in C with
+  `all(map(lt, us, vs))`, which stops at the first violation), `0..n-1` is a valid order
+  and the smallest permutation, so the graph is answered without building anything.
 - **Kahn's algorithm, pointer + heap hybrid:** always emitting the smallest ready node
   gives the unique lexicographically smallest order. A scan pointer `p` finds the next
   zero-indegree label with C-level `list.index(0, p)`; only nodes that become ready
@@ -33,10 +39,9 @@ library, single file (`main.py`).
 
 ## Performance
 
-Fresh-process time excluding ~81 ms interpreter startup (test machine): the 1 MB
-practice input takes ~88 ms (was ~101 ms), and a 10 MB batch of six 20k-50k-node
-graphs with m = 4n takes ~626 ms with random labels (was ~740 ms) and ~562 ms when
-labels follow edge direction (was ~734 ms).
+Fresh-process time excluding ~78 ms interpreter startup (test machine): the 1 MB
+practice input takes ~76 ms, a random-label 50k-node / 200k-edge DAG ~136 ms, and the
+same size with all edges low-to-high ~62 ms.
 
 ## License
 

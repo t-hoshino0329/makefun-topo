@@ -2,6 +2,7 @@ import gc
 import os
 from heapq import heappush, heappop
 from itertools import repeat
+from _operator import lt
 
 
 def int_list_parser():
@@ -26,10 +27,13 @@ def int_list_parser():
 
 def main():
     gc.disable()
-    name = os.listdir('/input')[0]
+    # /input on the grader; on Windows a root-relative path depends on the
+    # current drive, so fall back to C:/input (and C:/output) explicitly.
+    root = '/' if os.path.isdir('/input') else 'C:/'
+    name = os.listdir(root + 'input')[0]
     # Read straight into a buffer that already starts with '[' and turn the
     # trailing LF into ']' (saves two full-size copies vs concatenation).
-    path = '/input/' + name
+    path = root + 'input/' + name
     buf = bytearray(os.path.getsize(path) + 1)
     buf[0] = 91                                   # '['
     with open(path, 'rb', buffering=0) as f:
@@ -70,20 +74,30 @@ def main():
 
     push = heappush
     pop = heappop
+    append = list.append
     out = []
     for n, start, end in graphs:
         if start == end:
             # m == 0: every node is ready from the start -> 0, 1, ..., n-1.
             out.append(fmt(list(range(n))))
             continue
-        it = iter(vals[start:end])
         # Duplicate edges are counted in both indeg and adj: all copies are
         # decremented together when u is emitted, so v becomes ready exactly
         # when its last distinct predecessor is emitted (same as deduped).
-        indeg = [0] * (n + 1)          # indeg[n] == 0 is a scan sentinel
+        us = vals[start:end:2]
+        vs = vals[start + 1:end:2]
+        if all(map(lt, us, vs)):
+            # Every edge goes low -> high: 0..n-1 is a valid order and the
+            # smallest permutation of all. all() stops at the first
+            # violation, so this costs ~nothing on relabelled graphs.
+            out.append(fmt(list(range(n))))
+            continue
         adj = [[] for _ in repeat(None, n)]
-        for u, v in zip(it, it):
-            adj[u].append(v)
+        # C-level adjacency build: map calls list.append(adj[u], v) for each
+        # edge without bytecode; append returns None, so any() drains it all.
+        any(map(append, map(adj.__getitem__, us), vs))
+        indeg = [0] * (n + 1)          # indeg[n] == 0 is a scan sentinel
+        for v in vs:
             indeg[v] += 1
 
         # Kahn, smallest ready node first. p is the smallest ready node >= p
@@ -114,9 +128,9 @@ def main():
                         push(heap, v)
         out.append(fmt(order))
 
-    os.makedirs('/output', exist_ok=True)
+    os.makedirs(root + 'output', exist_ok=True)
     stem = name[:-3] if name.endswith('.in') else name
-    with open('/output/' + stem + '.out', 'w', newline='\n') as f:
+    with open(root + 'output/' + stem + '.out', 'w', newline='\n') as f:
         f.write('\n'.join(out))
         f.write('\n')
 
